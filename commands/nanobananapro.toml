@@ -1,0 +1,8 @@
+name = "nanobananapro"
+description = "Generate images using natural language prompts with aspect ratio and resolution support."
+
+[[inputs]]
+name = "prompt"
+type = "string"
+description = "The natural language prompt describing the image to generate, including optional aspect ratio and resolution keywords (e.g., '16:9', '4K')."
+is_required = true

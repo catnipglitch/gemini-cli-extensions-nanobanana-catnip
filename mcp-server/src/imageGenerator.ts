@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, GenerateContentConfig } from '@google/genai';
 import { FileHandler } from './fileHandler.js';
 import {
   ImageGenerationRequest,
@@ -20,7 +20,7 @@ const execAsync = promisify(exec);
 export class ImageGenerator {
   private ai: GoogleGenAI;
   private modelName: string;
-  private static readonly DEFAULT_MODEL = 'gemini-2.5-flash-image';
+  private static readonly DEFAULT_MODEL = 'gemini-3-pro-image-preview';
 
   constructor(authConfig: AuthConfig) {
     this.ai = new GoogleGenAI({
@@ -29,6 +29,51 @@ export class ImageGenerator {
     this.modelName =
       process.env.NANOBANANA_MODEL || ImageGenerator.DEFAULT_MODEL;
     console.error(`DEBUG - Using image model: ${this.modelName}`);
+  }
+
+  private _extractProParameters(
+    prompt: string,
+  ): { aspectRatio?: string; resolution?: string } {
+    const supportedAspectRatios = [
+      '1:1',
+      '2:3',
+      '3:2',
+      '3:4',
+      '4:3',
+      '4:5',
+      '5:4',
+      '9:16',
+      '16:9',
+      '21:9',
+    ];
+    const supportedResolutions = ['1K', '2K', '4K'];
+
+    let extractedAspectRatio: string | undefined;
+    let extractedResolution: string | undefined;
+
+    // Aspect Ratio Extraction
+    for (const ratio of supportedAspectRatios) {
+      if (prompt.includes(ratio)) {
+        extractedAspectRatio = ratio;
+        break;
+      }
+    }
+
+    // Resolution Extraction
+    for (const res of supportedResolutions) {
+      if (prompt.includes(res)) {
+        extractedResolution = res;
+        break;
+      }
+    }
+
+    if (extractedAspectRatio || extractedResolution) {
+      console.error(
+        `DEBUG - Extracted Pro parameters: aspectRatio=${extractedAspectRatio}, resolution=${extractedResolution}`,
+      );
+    }
+
+    return { aspectRatio: extractedAspectRatio, resolution: extractedResolution };
   }
 
   private async openImagePreview(filePath: string): Promise<void> {
@@ -248,6 +293,8 @@ export class ImageGenerator {
 
       console.error(`DEBUG - Generating ${prompts.length} image variation(s)`);
 
+      const { aspectRatio, resolution } = request;
+
       for (let i = 0; i < prompts.length; i++) {
         const currentPrompt = prompts[i];
         console.error(
@@ -256,15 +303,39 @@ export class ImageGenerator {
         );
 
         try {
+          const contentParts = [{ text: currentPrompt }];
+          const generateContentConfig: GenerateContentConfig = {};
+
+          if (aspectRatio) {
+            if (!generateContentConfig.imageConfig) {
+              generateContentConfig.imageConfig = {};
+            }
+            generateContentConfig.imageConfig.aspectRatio = aspectRatio;
+          }
+          if (resolution) {
+            if (!generateContentConfig.imageConfig) {
+              generateContentConfig.imageConfig = {};
+            }
+            generateContentConfig.imageConfig.imageSize = resolution;
+          }
+
+          // generateContentConfig が空の場合は undefined を渡す
+          const finalGenerateContentConfig =
+            Object.keys(generateContentConfig).length > 0 ||
+            (generateContentConfig.imageConfig && Object.keys(generateContentConfig.imageConfig).length > 0)
+              ? generateContentConfig
+              : undefined;
+
           // Make API call for each variation
           const response = await this.ai.models.generateContent({
             model: this.modelName,
             contents: [
               {
                 role: 'user',
-                parts: [{ text: currentPrompt }],
+                parts: contentParts,
               },
             ],
+            config: finalGenerateContentConfig,
           });
 
           console.error('DEBUG - API Response structure for variation', i + 1);
@@ -656,5 +727,28 @@ generatedFiles.push(fullPath);
         error: this.handleApiError(error),
       };
     }
+  }
+
+  async generateProImage(
+    request: ImageGenerationRequest,
+  ): Promise<ImageGenerationResponse> {
+    // Extract aspect ratio and resolution from the prompt
+    const { aspectRatio, resolution } = this._extractProParameters(
+      request.prompt,
+    );
+
+    // Override request with extracted parameters
+    if (aspectRatio) {
+      request.aspectRatio = aspectRatio;
+    }
+    if (resolution) {
+      request.resolution = resolution;
+    }
+
+    // Set mode to 'generate' for the underlying method
+    request.mode = 'generate';
+
+    // Call the original generateTextToImage with the updated request
+    return this.generateTextToImage(request);
   }
 }

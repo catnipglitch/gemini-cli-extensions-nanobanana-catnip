@@ -8,7 +8,7 @@ export interface ImageGenerationRequest {
   prompt: string;
   inputImage?: string;
   outputCount?: number;
-  mode: 'generate' | 'edit' | 'restore';
+  mode: 'generate' | 'edit' | 'restore' | 'nanobananapro';
   // Batch generation options
   styles?: string[];
   variations?: string[];
@@ -18,6 +18,9 @@ export interface ImageGenerationRequest {
   // Preview options
   preview?: boolean;
   noPreview?: boolean;
+  // Nano Banana Pro additions
+  aspectRatio?: string;
+  resolution?: string;
 }
 
 export interface ImageGenerationResponse {
